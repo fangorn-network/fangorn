@@ -792,6 +792,31 @@ export class Fangorn {
 	}
 
 	/**
+	 * The stitch `prev` over the repos `patterns` match now (see `stitchFilter`),
+	 * without reading the log: its repos the patterns no longer match are dropped, and
+	 * each repo in `add` joins at its current head on the registry (one read each, no
+	 * history). It stays at `prev`'s place in the log, so the next `restitch(patterns, …)`
+	 * folds only what came since. For an indexer whose follow list changed: name in
+	 * `add` the repos it now follows that `prev` didn't. Returns `prev` when nothing changes.
+	 */
+	async rescope(
+		prev: string,
+		patterns: string[],
+		add: RepoRef[] = [],
+	): Promise<string> {
+		const registry = this.getRegistry();
+		const heads = await Promise.all(
+			add.map(async (r) => ({ ...r, head: await registry.head(r) })),
+		);
+		const cid = await this.engine.rescope(
+			CID.parse(prev),
+			stitchFilter(patterns),
+			heads,
+		);
+		return cid.toString();
+	}
+
+	/**
 	 * A stitch's tree root, and the log it was folded from: n entries up to block t,
 	 * with root `logRoot`.
 	 */
