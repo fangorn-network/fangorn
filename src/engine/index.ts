@@ -1008,10 +1008,53 @@ export class FangornEngine {
 			if (!filter || filter(e.publisher, e.repo))
 				state.set(stitchKey(e.publisher, e.repo), this.hexToRootCid(e.head));
 
+		return this.writeTree(prev, old.nodeCids, state, mmr, to);
+	}
+
+	/**
+	 * The same stitch over other repos, without reading the log: `prev`'s heads that
+	 * `keep` takes, plus `add`, each a repo's head as the caller read it from the
+	 * registry (`head`); a repo never written (ZERO_HEAD) adds nothing. The stitch stays
+	 * where it was in the log (n, t, peaks), so the next restitch, under the filter
+	 * `keep` stands for, folds only what came since. For an indexer whose follow list
+	 * changed: it needs no log before `t`, which a pruned RPC can't serve. Returns
+	 * `prev` when nothing changes.
+	 * An added head may be newer than `t`; the next restitch folds the log since `t`,
+	 * which ends on that head or a later one, so it lands where a fold from scratch does.
+	 */
+	async rescope(
+		prev: CID,
+		keep: (publisher: Address, repo: RepoName) => boolean,
+		add: { publisher: Address; repo: RepoName; head: Hex }[] = [],
+	): Promise<CID> {
+		const base = await this.readStitch(prev);
+		const old = await readMst(base.root, (c) => this.getBlock(c, prev));
+		const state = new Map<string, CID | null>();
+		// the key is `${publisher}/${repo}`; a publisher is 42 chars, a repo may hold "/"
+		for (const [k, head] of old.state)
+			if (keep(k.slice(0, 42) as Address, k.slice(43))) state.set(k, head);
+		for (const a of add)
+			if (a.head !== ZERO_HEAD)
+				state.set(stitchKey(a.publisher, a.repo), this.hexToRootCid(a.head));
+		const same =
+			state.size === old.state.size &&
+			[...state].every(([k, v]) => v !== null && old.state.get(k)?.equals(v));
+		if (same) return prev;
+		return this.writeTree(prev, old.nodeCids, state, base, base.t);
+	}
+
+	/** A stitch block over `state` at log position (`mmr`, `t`), with a CAR of the nodes `prev`'s tree doesn't have. */
+	private async writeTree(
+		prev: CID | null,
+		had: Set<string>,
+		state: Map<string, CID | null>,
+		mmr: Mmr,
+		t: bigint,
+	): Promise<CID> {
 		const { root, nodes } = await buildMst(state);
 		const fresh = new Map<string, Block>();
 		for (const n of nodes)
-			if (!old.nodeCids.has(n.cid.toString())) fresh.set(n.cid.toString(), n);
+			if (!had.has(n.cid.toString())) fresh.set(n.cid.toString(), n);
 		for (const n of fresh.values()) this.putLocal(n);
 		const car = fresh.size
 			? fileCid(
@@ -1026,7 +1069,7 @@ export class FangornEngine {
 			root,
 			car,
 			n: mmr.n,
-			t: Number(to),
+			t: Number(t),
 			peaks: mmr.peaks,
 		});
 	}

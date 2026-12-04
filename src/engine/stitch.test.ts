@@ -3,6 +3,7 @@ import type { CID } from "multiformats/cid";
 import type { Hex } from "viem";
 import { FangornEngine, type RecordInput } from "./index.js";
 import { MemLedger, MemRegistry } from "../test/mem-registry.js";
+import { ZERO_HEAD } from "../contracts/index.js";
 import { MemStorage, PUBLISHER, newRegistry, rootHex } from "./test-helpers.js";
 
 //  stitches operate across repo heads
@@ -288,5 +289,74 @@ describe("a stitch across repos", () => {
 		await push(mine, PUBLISHER, "a", null);
 		const s = await mine.restitch(null);
 		expect((await mine.restitch(s)).equals(s)).toBe(true);
+	});
+
+	describe("rescope: the same stitch over other repos, without reading the log", () => {
+		const ab = (_: Hex, r: string) => r === "a" || r === "b";
+		const bc = (_: Hex, r: string) => r === "b" || r === "c";
+		/** An engine whose registry has no log to read (a pruned RPC) but can read heads. */
+		const noLog = () => {
+			const registry = new MemRegistry(OTHER, ledger);
+			registry.log = () =>
+				Promise.reject(new Error("pruned history unavailable"));
+			registry.logRoot = () =>
+				Promise.reject(new Error("pruned history unavailable"));
+			return new FangornEngine(storage, registry);
+		};
+
+		it("drops repos the filter no longer takes and adds others at their heads: the root a fold under the new filter gives", async () => {
+			const a1 = await push(mine, PUBLISHER, "a", null);
+			const b1 = await push(theirs, OTHER, "b", null);
+			const c1 = await push(mine, PUBLISHER, "c", null);
+			const s1 = await mine.restitch(null, ab);
+
+			const s2 = await noLog().rescope(s1, bc, [
+				{ publisher: PUBLISHER, repo: "c", head: rootHex(c1) },
+			]);
+			expect(await reader().stitchedHead(s2, PUBLISHER, "a")).toBeNull();
+			expect((await reader().stitchedHead(s2, OTHER, "b"))?.equals(b1)).toBe(
+				true,
+			);
+			expect(
+				(await reader().stitchedHead(s2, PUBLISHER, "c"))?.equals(c1),
+			).toBe(true);
+			// the same place in the log: the next restitch goes on from there
+			const [was, now] = [await mine.readStitch(s1), await mine.readStitch(s2)];
+			expect({ n: now.n, t: now.t, logRoot: now.logRoot }).toEqual({
+				n: was.n,
+				t: was.t,
+				logRoot: was.logRoot,
+			});
+			const scratch = await reader().restitch(null, bc);
+			expect(now.root.equals((await mine.readStitch(scratch)).root)).toBe(true);
+			expect(await reader().verifyStitch(s2, bc)).toBe(true);
+
+			// it goes on folding under the new filter
+			const c2 = await push(mine, PUBLISHER, "c", c1);
+			await push(mine, PUBLISHER, "a", a1);
+			const s3 = await mine.restitch(s2, bc);
+			expect(
+				(await reader().stitchedHead(s3, PUBLISHER, "c"))?.equals(c2),
+			).toBe(true);
+			expect(await reader().stitchedHead(s3, PUBLISHER, "a")).toBeNull();
+			expect(
+				(await mine.readStitch(s3)).root.equals(
+					(await mine.readStitch(await reader().restitch(null, bc))).root,
+				),
+			).toBe(true);
+		});
+
+		it("a repo never written adds nothing, and with nothing changed it's the same stitch", async () => {
+			await push(mine, PUBLISHER, "a", null);
+			const s1 = await mine.restitch(null);
+			expect((await noLog().rescope(s1, () => true)).equals(s1)).toBe(true);
+			expect(
+				(
+					await noLog().rescope(s1, () => true, [
+						{ publisher: OTHER, repo: "new", head: ZERO_HEAD },
+					])
+				).equals(s1),
+			).toBe(true);
+		});
 	});
 });
