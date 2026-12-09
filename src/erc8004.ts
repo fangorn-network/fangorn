@@ -22,6 +22,7 @@ import {
 } from "./providers/storage/types.js";
 import { serialize } from "./providers/storage/utils.js";
 import { confirmTx } from "./contracts/write.js";
+import { writeSuffix } from "./contracts/attribution.js";
 
 /** The ERC-8004 identity registry by chain id */
 export const IDENTITY_REGISTRY: Record<number, Address> = {
@@ -236,6 +237,7 @@ export async function setAgentFile(
 		args: [agentId, `ipfs://${cid}`],
 		chain: c.chain,
 		account: c.walletClient.account ?? null,
+		dataSuffix: writeSuffix(c.walletClient),
 	});
 	await confirmTx(c.publicClient, hash, "setAgentURI");
 	return hash;
@@ -251,6 +253,7 @@ export async function mintAgent(c: Erc8004Clients): Promise<bigint> {
 		args: ["", []],
 		chain: c.chain,
 		account: c.walletClient.account ?? null,
+		dataSuffix: writeSuffix(c.walletClient),
 	});
 	const { receipt } = await confirmTx(c.publicClient, hash, "register");
 	const minted = parseEventLogs({
