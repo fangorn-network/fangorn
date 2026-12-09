@@ -20,6 +20,10 @@ jobs:
   publish:
     name: Publish to npm
     runs-on: ubuntu-latest
+    env:
+      # Fangorn's Base Builder Code, baked into lib/ (tsdown.config.ts). A public repo
+      # variable, not a secret: Settings -> Secrets and variables -> Actions -> Variables.
+      FANGORN_BUILDER_CODE: ${{ vars.FANGORN_BUILDER_CODE }}
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
@@ -35,7 +39,13 @@ jobs:
             echo "version=$v" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.check.outputs.publish
+        # An unset repo variable reads as "" here, which would build without attribution.
+        run: |
+          test -n "$FANGORN_BUILDER_CODE" || { echo "::error::repo variable FANGORN_BUILDER_CODE is not set; refusing to publish an SDK that attributes nothing"; exit 1; }
+      - if: steps.check.outputs.publish
         run: pnpm build
+      - if: steps.check.outputs.publish
+        run: grep -q "\"$FANGORN_BUILDER_CODE\"" lib/contracts/attribution.js
       - if: steps.check.outputs.publish
         # trusted publishing needs npm >= 11.5.1; node 22 ships npm 10. Provenance is automatic.
         run: |

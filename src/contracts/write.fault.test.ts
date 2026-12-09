@@ -16,6 +16,7 @@ import { APPEND_ALLOWANCE, sendWrite, prepareWrite } from "./write.js";
 import { ChainRegistry, ZERO_HEAD, type CommitUpdate } from "./index.js";
 import { mintAgent, setAgentFile, retryNonce } from "../erc8004.js";
 import { DATA_REGISTRY_ABI } from "./data-registry/abi.js";
+import { attributionCodes } from "./attribution.js";
 import type { Abi } from "viem";
 
 // Fault injection on every write path: sendWrite (DataRegistry update/updateBySig,
@@ -132,6 +133,9 @@ describe("write paths under injected faults", () => {
 					const tx = sent[0];
 					expect(tx.gas).toBe((100_000n * 130n) / 100n + APPEND_ALLOWANCE);
 					expect(tx.maxFeePerGas).toBe(30n);
+					expect(attributionCodes(tx.dataSuffix as Hash)).toEqual([
+						"bc_2py2ucqf",
+					]);
 				} else {
 					await expect(p).rejects.toThrow();
 				}
@@ -217,6 +221,15 @@ describe("write paths under injected faults", () => {
 		).rejects.toThrow(/zero address/);
 		expect(sent).toHaveLength(0);
 	});
+
+	it("an unsigned tx for a browser wallet ends in Fangorn's Builder Code", async () => {
+		const { publicClient } = clients("ok");
+		const tx = await new ChainRegistry(
+			{ dataRegistryContractAddress: REGISTRY },
+			publicClient,
+		).prepareUpdate(REGISTRY, update);
+		expect(attributionCodes(tx.data)).toEqual(["bc_2py2ucqf"]);
+	});
 });
 
 describe("ERC-8004 writes under injected faults", () => {
@@ -284,6 +297,17 @@ describe("ERC-8004 writes under injected faults", () => {
 			}),
 			{ seed: SEED, numRuns: RUNS },
 		);
+	});
+
+	it("both ERC-8004 writes carry Fangorn's Builder Code", async () => {
+		const { publicClient, walletClient, sent } = clients("ok");
+		const c = { chain: baseSepolia, publicClient, walletClient, storage };
+		await setAgentFile(c, 1n, {});
+		await mintAgent(c).catch(() => undefined); // no Registered event in the mock
+		expect(sent.map((t) => attributionCodes(t.dataSuffix as Hash))).toEqual([
+			["bc_2py2ucqf"],
+			["bc_2py2ucqf"],
+		]);
 	});
 
 	it("retryNonce retries only nonce errors, and gives up after `tries`", async () => {

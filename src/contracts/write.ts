@@ -1,4 +1,5 @@
 import {
+	concat,
 	encodeFunctionData,
 	toHex,
 	WaitForTransactionReceiptTimeoutError,
@@ -11,6 +12,7 @@ import {
 	type TransactionReceipt,
 	type WalletClient,
 } from "viem";
+import { withFangornCode, writeSuffix } from "./attribution.js";
 
 /**
  * An unsigned transaction, hex-encoded and ready to hand to a browser wallet's
@@ -110,6 +112,8 @@ export async function sendWrite(
 			maxFeePerGas: fees.maxFeePerGas * 3n,
 			maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
 			value,
+			// Base Builder Code (ERC-8021). The 30% headroom covers its ~29 calldata bytes.
+			dataSuffix: writeSuffix(walletClient),
 		} as unknown as Parameters<typeof walletClient.writeContract>[0]),
 	);
 
@@ -218,11 +222,15 @@ export async function prepareWrite(
 	opts: { fallbackGas: bigint; simulate?: boolean },
 ): Promise<PreparedTx> {
 	assertDeployed(address, functionName);
-	const data = encodeFunctionData({
-		abi,
-		functionName,
-		args,
-	} as unknown as Parameters<typeof encodeFunctionData>[0]);
+	// Ends in Fangorn's Base Builder Code (ERC-8021): the browser wallet signs `data` as-is.
+	const data = concat([
+		encodeFunctionData({
+			abi,
+			functionName,
+			args,
+		} as unknown as Parameters<typeof encodeFunctionData>[0]),
+		withFangornCode(),
+	]);
 	const fees = await publicClient.estimateFeesPerGas();
 
 	let gas = opts.fallbackGas;
