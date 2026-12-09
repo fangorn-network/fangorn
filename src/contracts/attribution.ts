@@ -10,12 +10,20 @@ import {
 	type WalletClient,
 } from "viem";
 
+/** Replaced at build time (tsdown `define`) by the FANGORN_BUILDER_CODE env var. */
+declare const __FANGORN_BUILDER_CODE__: string | undefined;
+
 /**
  * Fangorn's Base Builder Code. Base attributes onchain activity to an app by the
  * code in each transaction's calldata (ERC-8021), and grants and rewards follow that
  * attribution. It is public by design: every tagged transaction carries it.
+ *
+ * Baked into the build from the public FANGORN_BUILDER_CODE env var (tsdown.config.ts).
+ * Empty — a build made with it set to "", or source run without the build — means
+ * writes carry no Fangorn code.
  */
-export const FANGORN_BUILDER_CODE = "bc_2py2ucqf";
+export const FANGORN_BUILDER_CODE: string =
+	typeof __FANGORN_BUILDER_CODE__ === "string" ? __FANGORN_BUILDER_CODE__ : "";
 
 /** The 16-byte ERC-8021 marker that ends every attribution suffix. */
 const ERC8021_MARKER: Hex = "0x80218021802180218021802180218021";
@@ -66,21 +74,26 @@ export function attributionCodes(data: Hex): string[] | undefined {
  * caller's wallet client already sets rather than replacing it (viem's per-call
  * `dataSuffix` overrides the client's, so an app's own code would otherwise be lost).
  *
+ * - no Fangorn code in this build: the caller's suffix (if any), untouched.
  * - none set: Fangorn's code alone.
  * - exactly a schema-0 suffix: the caller's codes, then Fangorn's (once).
  * - anything else (schema 1/2, a non-ERC-8021 tag, or bytes ahead of the codes): left
  *   exactly as the caller set it. Appending after it would break its own reader,
  *   which also reads from the end.
  */
-export function withFangornCode(existing?: Hex): Hex {
+export function withFangornCode(
+	existing?: Hex,
+	code: string = FANGORN_BUILDER_CODE,
+): Hex {
+	if (code === "") return existing ?? "0x";
 	if (existing === undefined || existing === "0x")
-		return attributionSuffix([FANGORN_BUILDER_CODE]);
+		return attributionSuffix([code]);
 	const codes = attributionCodes(existing);
 	if (codes === undefined) return existing;
-	if (codes.includes(FANGORN_BUILDER_CODE)) return existing;
+	if (codes.includes(code)) return existing;
 	// Bytes ahead of the codes are someone else's; re-encoding would drop them.
 	if (attributionSuffix(codes) !== existing.toLowerCase()) return existing;
-	return attributionSuffix([...codes, FANGORN_BUILDER_CODE]);
+	return attributionSuffix([...codes, code]);
 }
 
 /** The suffix `walletClient` itself is configured to append, if any. */

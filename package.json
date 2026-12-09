@@ -16,7 +16,7 @@
 		"lib/"
 	],
 	"scripts": {
-		"build": "tsdown",
+		"build": "dotenvx run -q -f .env --ignore=MISSING_ENV_FILE -- tsdown",
 		"prepack": "pnpm build",
 		"format": "prettier . --write",
 		"lint": "eslint . --max-warnings 0",

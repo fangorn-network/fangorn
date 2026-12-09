@@ -76,6 +76,13 @@ describe("ERC-8021 attribution", () => {
 		expect(withFangornCode(prefixed)).toBe(prefixed);
 	});
 
+	it("a build with no Fangorn code leaves the caller's suffix untouched", () => {
+		expect(withFangornCode(undefined, "")).toBe("0x");
+		expect(withFangornCode("0x", "")).toBe("0x");
+		const app = attributionSuffix(["app_x"]);
+		expect(withFangornCode(app, "")).toBe(app);
+	});
+
 	it("reads the wallet client's suffix in either viem form", () => {
 		const app = attributionSuffix(["app_x"]);
 		const client = (dataSuffix?: unknown) =>
